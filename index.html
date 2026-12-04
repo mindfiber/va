@@ -14,8 +14,8 @@
   <main class="wrap">
     <header class="title-block">
       <h1>휴가 희망일 신청</h1>
-      <p class="desc">이름과 휴가 일수를 고른 뒤 달력에서 시작일을 누르세요. 총 <span class="max-days">12</span>일 안에서 여러 구간으로 나눠 사용할 수 있습니다. 본인의 프로젝트 진행 상황과 일정을 모두 고려해서 계획을 세워 주세요.</p>
-      <p class="desc en">Select your name and vacation days, then click the start date on the calendar. You can split up to <span class="max-days">12</span> total vacation days into multiple periods. Please plan with your project progress and schedule in mind.</p>
+      <p class="desc">이름과 휴가 일수를 고른 뒤 달력에서 시작일을 누르세요. 연차는 입사일 기준으로 계산되며, 본인 연차 안에서 여러 구간으로 나눠 사용할 수 있습니다. 본인의 프로젝트 진행 상황과 일정을 모두 고려해서 계획을 세워 주세요.</p>
+      <p class="desc en">Select your name and vacation days, then click the start date on the calendar. Leave is calculated from your hire date, and you can split it into multiple periods. Please plan with your project progress and schedule in mind.</p>
     </header>
 
     <div class="layout">
@@ -58,6 +58,83 @@
         <div class="calendar-grid calendar" id="calendar"></div>
       </section>
     </div>
+
+    <section class="info-panel" aria-labelledby="balanceTitle">
+      <div class="panel-head">
+        <h2 id="balanceTitle">직원별 연차 현황</h2>
+        <p class="panel-sub">Leave balance by employee</p>
+      </div>
+      <div class="table-scroll">
+        <table class="info-table balance-table">
+          <thead>
+            <tr>
+              <th>이름<span class="en-line">Name</span></th>
+              <th>입사일<span class="en-line">Hire date</span></th>
+              <th>근속<span class="en-line">Service</span></th>
+              <th>이번 연차 기간<span class="en-line">Leave year</span></th>
+              <th>연차<span class="en-line">Days</span></th>
+              <th>사용<span class="en-line">Used</span></th>
+              <th>잔여<span class="en-line">Left</span></th>
+            </tr>
+          </thead>
+          <tbody id="balanceBody"></tbody>
+        </table>
+      </div>
+      <p class="panel-note">입사일을 바꾸고 저장을 누르면 연차가 바로 다시 계산됩니다. 연차 기간이 끝나면 남은 연차는 소멸하고 새 연차가 생깁니다. / Change a hire date and click save to recalculate. Unused days expire at the end of each leave year.</p>
+    </section>
+
+    <section class="info-panel" aria-labelledby="rulesTitle">
+      <div class="panel-head">
+        <h2 id="rulesTitle">연차 기준 안내</h2>
+        <p class="panel-sub">Annual leave rules · 근로기준법 제60조 (Labor Standards Act Art. 60)</p>
+      </div>
+
+      <div class="rules-grid">
+        <div class="table-scroll">
+          <table class="info-table rules-table">
+            <thead>
+              <tr>
+                <th>근속 기간<span class="en-line">Service</span></th>
+                <th>연차<span class="en-line">Annual leave</span></th>
+                <th>사용 기한<span class="en-line">Use by</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>1년 미만<span class="en-line">Under 1 year</span></td>
+                <td>매월 개근 시 1일, 최대 11일<span class="en-line">1 day per month, up to 11</span></td>
+                <td>입사 1년이 되는 날까지<span class="en-line">Within the first year</span></td>
+              </tr>
+              <tr>
+                <td>1년 이상<span class="en-line">1 year or more</span></td>
+                <td>15일<span class="en-line">15 days</span></td>
+                <td>생긴 날부터 1년<span class="en-line">1 year from grant</span></td>
+              </tr>
+              <tr>
+                <td>3년 이상<span class="en-line">3 years or more</span></td>
+                <td>16일, 이후 2년마다 1일 추가<span class="en-line">16 days, +1 every 2 years</span></td>
+                <td>생긴 날부터 1년<span class="en-line">1 year from grant</span></td>
+              </tr>
+              <tr>
+                <td>최대<span class="en-line">Maximum</span></td>
+                <td>25일<span class="en-line">25 days</span></td>
+                <td>생긴 날부터 1년<span class="en-line">1 year from grant</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <ul class="rules-list">
+          <li>상시 5인 이상 사업장에 적용되는 법정 최소 기준입니다. 1년 이상 근무하면 최소 15일이 생깁니다.<span class="en-line">This is the legal minimum for workplaces with 5 or more employees. After one year, at least 15 days are granted.</span></li>
+          <li>15일은 입사 1년을 채우고 그 다음 날에도 재직 중일 때 생깁니다.<span class="en-line">The 15 days are granted when you are still employed the day after completing one year.</span></li>
+          <li>1년 미만 기간에 생긴 연차와 1년 후 생기는 15일은 별개입니다.<span class="en-line">Days earned in the first year are separate from the 15 days granted after one year.</span></li>
+          <li>쓰지 않은 연차는 사용 기한이 지나면 소멸합니다.<span class="en-line">Unused days expire after the use-by date.</span></li>
+          <li>주말과 법정 공휴일은 연차에서 차감되지 않습니다.<span class="en-line">Weekends and public holidays are not deducted.</span></li>
+          <li>연차는 원하는 날에 쓰는 것이 원칙이며, 회사는 업무에 큰 지장이 있을 때만 날짜를 조정할 수 있습니다.<span class="en-line">You choose when to take leave. The company may change the date only if it seriously disrupts work.</span></li>
+          <li>이 페이지는 입사일 기준, 매월 개근을 가정해 계산합니다. 입사일이 없으면 연 <span class="max-days inline">12</span>일로 계산합니다.<span class="en-line">This page counts from each hire date and assumes full monthly attendance. Without a hire date, 12 days per year are used.</span></li>
+        </ul>
+      </div>
+    </section>
   </main>
 
   <script src="./script.js"></script>

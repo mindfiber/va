@@ -1,10 +1,14 @@
 const SUPABASE_URL = "https://umzfjxrrotvwcmurzduz.supabase.co";
 const SUPABASE_KEY = "sb_publishable_mhR9S6TkYfkI6k8ywXS4Ig_PsfWqX6H";
 
-// 인원·색상·최대 일수는 Supabase(vacation_members, vacation_settings)에서 불러옵니다.
+// 인원·색상·입사일은 Supabase(vacation_members)에서 불러옵니다.
+// 연차 일수는 근로기준법 제60조 기준으로 입사일부터 계산합니다.
+// 입사일이 없는 사람은 vacation_settings.max_days(연 단위)로 계산합니다.
 let PEOPLE = [];
 let COLORS = {};
+let HIRE = {};
 let MAX_DAYS = 12;
+let MAX_BUTTONS = 15;
 
 const personButtonsEl = document.getElementById("personButtons");
 const durationButtonsEl = document.getElementById("durationButtons");
@@ -18,6 +22,7 @@ const selectionSummaryEl = document.getElementById("selectionSummary");
 const draftListEl = document.getElementById("draftList");
 const prevMonthButton = document.getElementById("prevMonth");
 const nextMonthButton = document.getElementById("nextMonth");
+const balanceBodyEl = document.getElementById("balanceBody");
 
 let vacations = [];
 let holidays = {};
@@ -37,6 +42,7 @@ function init() {
   renderDurationButtons();
   renderLegend();
   renderCalendar();
+  renderBalanceTable();
   updateSelectionState();
 
   prevMonthButton.addEventListener("click", () => {
@@ -55,9 +61,137 @@ function init() {
   loadData();
 }
 
+/* 연차 계산 */
+
+function monthsBetween(fromKey, toKey) {
+  const [y1, m1, d1] = fromKey.split("-").map(Number);
+  const [y2, m2, d2] = toKey.split("-").map(Number);
+  return (y2 - y1) * 12 + (m2 - m1) - (d2 < d1 ? 1 : 0);
+}
+
+function addYearsKey(dateKey, years) {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const date = new Date(year + years, month - 1, day);
+  if (date.getMonth() !== month - 1) date.setDate(0);
+  return toDateKey(date.getFullYear(), date.getMonth() + 1, date.getDate());
+}
+
+function entitlementFor(index) {
+  if (index <= 0) return 11;
+  return Math.min(25, 15 + Math.floor((index - 1) / 2));
+}
+
+function bucketFor(name, dateKey) {
+  const hire = HIRE[name];
+  if (!hire) {
+    const year = Number(dateKey.slice(0, 4));
+    return { id: `Y${year}`, start: `${year}-01-01`, end: `${year}-12-31`, total: MAX_DAYS, firstYear: false, index: null };
+  }
+  if (dateKey < hire) return null;
+  const index = Math.floor(monthsBetween(hire, dateKey) / 12);
+  return {
+    id: `K${index}`,
+    start: addYearsKey(hire, index),
+    end: addDays(addYearsKey(hire, index + 1), -1),
+    total: entitlementFor(index),
+    firstYear: index === 0,
+    index,
+  };
+}
+
+function currentBucket(name) {
+  const today = todayKey();
+  return bucketFor(name, today) || bucketFor(name, HIRE[name]);
+}
+
+function nextBucket(name) {
+  const bucket = currentBucket(name);
+  return bucket ? bucketFor(name, addDays(bucket.end, 1)) : null;
+}
+
+function periodsFor(name) {
+  return name === selectedPerson ? draftPeriods : vacations.filter((vacation) => vacation.name === name);
+}
+
+function usedInBucket(name, bucket, periods = periodsFor(name)) {
+  if (!bucket) return 0;
+  return periods
+    .filter((period) => {
+      const periodBucket = bucketFor(name, period.startDate);
+      return periodBucket && periodBucket.id === bucket.id;
+    })
+    .reduce((total, period) => total + Number(period.duration || 0), 0);
+}
+
+function remainingIn(name, bucket, periods) {
+  if (!bucket) return 0;
+  return Math.max(0, bucket.total - usedInBucket(name, bucket, periods));
+}
+
+function remainingFor(name) {
+  return remainingIn(name, currentBucket(name));
+}
+
+function accruedFirstYear(name, dateKey) {
+  const hire = HIRE[name];
+  if (!hire) return 0;
+  return Math.max(0, Math.min(11, monthsBetween(hire, dateKey)));
+}
+
+function serviceLabel(name) {
+  const hire = HIRE[name];
+  if (!hire) return "-";
+  const today = todayKey();
+  if (today < hire) return "입사 전";
+  const months = monthsBetween(hire, today);
+  const years = Math.floor(months / 12);
+  const rest = months % 12;
+  if (!years) return `${rest}개월`;
+  return rest ? `${years}년 ${rest}개월` : `${years}년`;
+}
+
+function checkPlan(name, periods) {
+  const today = todayKey();
+  const sums = {};
+
+  for (const period of periods) {
+    const bucket = bucketFor(name, period.startDate);
+    if (!bucket) return "입사일 이전 날짜는 고를 수 없습니다. / Dates before the hire date are not allowed.";
+    sums[bucket.id] = sums[bucket.id] || { bucket, used: 0 };
+    sums[bucket.id].used += Number(period.duration || 0);
+  }
+
+  for (const { bucket, used } of Object.values(sums)) {
+    if (used > bucket.total) {
+      return `${fullDate(bucket.start)}~${fullDate(bucket.end)} 연차는 ${bucket.total}일입니다. 선택한 일수는 ${used}일입니다. / Leave for this period is ${bucket.total} days (selected ${used}).`;
+    }
+  }
+
+  if (HIRE[name]) {
+    let running = 0;
+    const firstYear = periods
+      .filter((period) => {
+        const bucket = bucketFor(name, period.startDate);
+        return bucket && bucket.firstYear;
+      })
+      .sort((a, b) => a.startDate.localeCompare(b.startDate));
+    for (const period of firstYear) {
+      running += Number(period.duration || 0);
+      const accrued = accruedFirstYear(name, period.startDate);
+      if (period.startDate >= today && running > accrued) {
+        return `입사 1년 미만은 매월 1일씩 연차가 생깁니다. ${shortDate(period.startDate)} 기준 생긴 연차는 ${accrued}일입니다. / In the first year, 1 day is earned per month. ${accrued} days earned by ${shortDate(period.startDate)}.`;
+      }
+    }
+  }
+
+  return "";
+}
+
+/* 화면 */
+
 function durationOptions() {
   const options = [{ label: "안씀", value: 0 }];
-  for (let day = 1; day <= MAX_DAYS; day += 1) {
+  for (let day = 1; day <= MAX_BUTTONS; day += 1) {
     options.push({ label: `${day}일`, value: day });
   }
   return options;
@@ -84,22 +218,18 @@ function renderPersonButtons() {
   });
 }
 
-function savedDays(name) {
-  return vacations
-    .filter((vacation) => vacation.name === name)
-    .reduce((total, vacation) => total + Number(vacation.duration || 0), 0);
-}
-
-function remainingFor(name) {
-  const used = name === selectedPerson ? usedDays() : savedDays(name);
-  return Math.max(0, MAX_DAYS - used);
-}
-
 function personSubLabel(name) {
   if (name === selectedPerson) {
     return selectedDuration === 0 ? "안씀" : `잔여 ${remainingFor(name)}일`;
   }
   return statuses[name] === "none" ? "안씀" : `잔여 ${remainingFor(name)}일`;
+}
+
+function remainingDays() {
+  if (!selectedPerson) return MAX_BUTTONS;
+  const now = currentBucket(selectedPerson);
+  const next = nextBucket(selectedPerson);
+  return Math.max(remainingIn(selectedPerson, now), next ? remainingIn(selectedPerson, next) : 0);
 }
 
 function defaultDuration() {
@@ -143,6 +273,63 @@ function syncControlState() {
   durationButtonsEl.querySelectorAll("button").forEach((button) => {
     button.classList.toggle("selected", Number(button.dataset.duration) === selectedDuration);
   });
+}
+
+function renderBalanceTable() {
+  if (!balanceBodyEl) return;
+  if (!PEOPLE.length) {
+    balanceBodyEl.innerHTML = "";
+    return;
+  }
+
+  balanceBodyEl.innerHTML = PEOPLE.map((person) => {
+    const color = COLORS[person] || "#3f4a63";
+    const hire = HIRE[person] || "";
+    const bucket = currentBucket(person);
+    const saved = vacations.filter((vacation) => vacation.name === person);
+    const used = usedInBucket(person, bucket, saved);
+    const left = remainingIn(person, bucket, saved);
+    const period = hire ? `${fullDate(bucket.start)}~${fullDate(bucket.end)}` : `${bucket.start.slice(0, 4)}년 (입사일 미입력)`;
+    const totalNote = bucket.firstYear ? `<span class="cell-note">매월 1일, 현재 ${accruedFirstYear(person, todayKey())}일 발생</span>` : "";
+    return `
+      <tr data-person="${escapeHtml(person)}">
+        <td><span class="name-cell"><span class="swatch" style="background:${escapeHtml(color)}"></span>${escapeHtml(person)}</span></td>
+        <td>
+          <span class="hire-cell">
+            <input class="hire-input" type="date" value="${escapeHtml(hire)}" aria-label="${escapeHtml(person)} 입사일" />
+            <button class="hire-save" type="button" disabled>저장</button>
+          </span>
+        </td>
+        <td>${escapeHtml(serviceLabel(person))}</td>
+        <td>${escapeHtml(period)}</td>
+        <td><strong>${bucket.total}일</strong>${totalNote}</td>
+        <td>${used}일</td>
+        <td><strong class="left-days">${left}일</strong></td>
+      </tr>
+    `;
+  }).join("");
+
+  balanceBodyEl.querySelectorAll("tr").forEach((row) => {
+    const input = row.querySelector(".hire-input");
+    const button = row.querySelector(".hire-save");
+    const original = input.value;
+    input.addEventListener("input", () => {
+      button.disabled = input.value === original;
+    });
+    button.addEventListener("click", () => saveHireDate(row.dataset.person, input.value, button));
+  });
+}
+
+async function saveHireDate(name, value, button) {
+  button.disabled = true;
+  setStatus(`${name} 입사일을 저장하는 중입니다. / Saving hire date.`, "loading");
+  try {
+    applyData(await rpc("vacation_set_hire_date", { p_name: name, p_hire: value || null }));
+    setStatus(`${name} 입사일을 저장하고 연차를 다시 계산했습니다. / Hire date saved and leave recalculated.`, "success");
+  } catch (error) {
+    button.disabled = false;
+    setStatus(error.message || "입사일 저장 중 오류가 발생했습니다. / Could not save the hire date.", "error");
+  }
 }
 
 async function handleSave() {
@@ -233,21 +420,19 @@ function addSelectedPeriod() {
 function validatePeriodSelection() {
   if (!PEOPLE.includes(selectedPerson)) return "이름을 먼저 선택해주세요. / Select your name first.";
   if (selectedDuration === 0) return "안씀은 날짜 선택 없이 저장 버튼을 누르세요. / For Not using, click Save without selecting a date.";
-  if (remainingDays() === 0) return `남은 휴가가 없습니다. 잔여 0일 / No days left. Remove a period to choose again.`;
-  if (selectedDuration > remainingDays()) return `남은 휴가는 ${remainingDays()}일입니다. ${remainingDays()}일 이하로 골라주세요. / Only ${remainingDays()} days left.`;
-  if (!Number.isInteger(selectedDuration) || selectedDuration < 1 || selectedDuration > MAX_DAYS) return "휴가 일수를 선택해주세요. / Select vacation days.";
+  if (remainingDays() === 0) return "남은 연차가 없습니다. 구간을 삭제하면 다시 고를 수 있습니다. / No days left. Remove a period to choose again.";
+  if (!Number.isInteger(selectedDuration) || selectedDuration < 1) return "휴가 일수를 선택해주세요. / Select vacation days.";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(selectedStartDate)) return "달력에서 시작일을 선택해주세요. / Select a start date on the calendar.";
-  if (usedDays() + selectedDuration > MAX_DAYS) return `선택한 일수가 총 ${MAX_DAYS}일을 넘습니다. ${MAX_DAYS}일 이하로 설정해주세요. / Selected days exceed ${MAX_DAYS} total days. Please set ${MAX_DAYS} days or fewer.`;
-  if (overlapsExistingDraft(nextBusinessDate(selectedStartDate), selectedDuration)) return "이미 선택한 구간과 겹칩니다. / This overlaps with an already selected period.";
-  return "";
+  const startDate = nextBusinessDate(selectedStartDate);
+  if (overlapsExistingDraft(startDate, selectedDuration)) return "이미 선택한 구간과 겹칩니다. / This overlaps with an already selected period.";
+  return checkPlan(selectedPerson, draftPeriods.concat([{ startDate, duration: selectedDuration }]));
 }
 
 function validateSave() {
   if (!PEOPLE.includes(selectedPerson)) return "이름을 먼저 선택해주세요. / Select your name first.";
   if (selectedDuration === 0) return "";
   if (!draftPeriods.length) return "저장할 휴가 구간을 먼저 추가해주세요. / Add at least one vacation period before saving.";
-  if (usedDays() > MAX_DAYS) return `한 사람당 총 ${MAX_DAYS}일까지만 저장할 수 있습니다. / You can save up to ${MAX_DAYS} total days per person.`;
-  return "";
+  return checkPlan(selectedPerson, draftPeriods);
 }
 
 async function loadData() {
@@ -271,9 +456,19 @@ function applyData(data) {
     map[member.name] = member.color;
     return map;
   }, {});
+  HIRE = members.reduce((map, member) => {
+    map[member.name] = member.hireDate || "";
+    return map;
+  }, {});
   vacations = Array.isArray(data.vacations) ? data.vacations : [];
   holidays = normalizeHolidays(data.holidays || []);
   statuses = normalizeStatuses(data.statuses || []);
+
+  MAX_BUTTONS = PEOPLE.reduce((max, person) => {
+    const now = currentBucket(person);
+    const next = nextBucket(person);
+    return Math.max(max, now ? now.total : 0, next ? next.total : 0);
+  }, MAX_DAYS);
 
   if (selectedPerson && !PEOPLE.includes(selectedPerson)) {
     selectedPerson = "";
@@ -297,6 +492,7 @@ function applyData(data) {
   renderLegend();
   syncControlState();
   renderCalendar();
+  renderBalanceTable();
   updateSelectionState();
 }
 
@@ -357,7 +553,7 @@ function renderCalendar() {
     dayEl.type = "button";
     dayEl.disabled = !inMonth;
     dayEl.className = dayClassName(inMonth, dateKey, dayVacations);
-    const dayStyle = dayStyleForDate(dateKey, dayVacations);
+    const dayStyle = dayStyleForDate(dateKey);
     if (dayStyle) dayEl.setAttribute("style", dayStyle);
     dayEl.innerHTML = inMonth
       ? `<span class="day-number">${dayNumber}</span>${holidayName ? `<span class="holiday-name">${escapeHtml(holidayName)}</span>` : ""}<span class="vacation-list">${dayVacations.map(renderVacation).join("")}</span>`
@@ -387,7 +583,11 @@ function selectDate(dateKey) {
   if (adjustedDate !== dateKey) {
     setStatus(`${shortDate(dateKey)}은 쉬는 날이라 ${shortDate(adjustedDate)}부터 계산합니다. / ${shortDate(dateKey)} is a day off, so counting starts from ${shortDate(adjustedDate)}.`, "loading");
   }
-  addSelectedPeriod();
+  if (!addSelectedPeriod()) {
+    selectedStartDate = "";
+    renderCalendar();
+    updateSelectionState();
+  }
 }
 
 function dayClassName(inMonth, dateKey, dayVacations = []) {
@@ -402,7 +602,7 @@ function dayClassName(inMonth, dateKey, dayVacations = []) {
   return classes.join(" ");
 }
 
-function dayStyleForDate(dateKey, dayVacations = []) {
+function dayStyleForDate(dateKey) {
   if (!dateKey) return "";
 
   if (isPreviewDate(dateKey) && selectedPerson) {
@@ -436,14 +636,6 @@ function visibleVacations() {
     .concat(draftPeriods);
 }
 
-function usedDays() {
-  return draftPeriods.reduce((total, period) => total + Number(period.duration || 0), 0);
-}
-
-function remainingDays() {
-  return Math.max(0, MAX_DAYS - usedDays());
-}
-
 function overlapsExistingDraft(startDate, duration) {
   const newDates = businessDatesFrom(startDate, duration);
   return draftPeriods.some((period) => {
@@ -453,7 +645,7 @@ function overlapsExistingDraft(startDate, duration) {
 }
 
 function isPreviewDate(dateKey) {
-  if (!selectedStartDate || selectedDuration <= 0) return false;
+  if (!selectedStartDate || !(selectedDuration > 0)) return false;
   return businessDatesFrom(selectedStartDate, selectedDuration).includes(dateKey);
 }
 
@@ -484,18 +676,26 @@ function updateSelectionState() {
     return;
   }
 
+  const bucket = currentBucket(selectedPerson);
+  const used = usedInBucket(selectedPerson, bucket);
+  const left = remainingIn(selectedPerson, bucket);
+  const range = HIRE[selectedPerson] ? `${fullDate(bucket.start)}~${fullDate(bucket.end)}` : `${bucket.start.slice(0, 4)}년`;
+  const accruedNote = bucket.firstYear ? ` 오늘까지 생긴 연차 ${accruedFirstYear(selectedPerson, todayKey())}일.` : "";
+  const head = `${selectedPerson}: 이번 연차 기간 ${range}, ${bucket.total}일 중 ${used}일 사용, 잔여 ${left}일.${accruedNote}`;
+  const headEn = `Leave year ${range}: ${used} of ${bucket.total} used, ${left} left.`;
+
   if (remainingDays() === 0) {
-    selectionSummaryEl.textContent = `${selectedPerson}: ${usedDays()}/${MAX_DAYS}일 선택됨, 잔여 0일. 구간을 삭제하면 다시 고를 수 있습니다. / ${usedDays()}/${MAX_DAYS} days selected, 0 left. Remove a period to choose again.`;
+    selectionSummaryEl.textContent = `${head} 구간을 삭제하면 다시 고를 수 있습니다. / ${headEn} Remove a period to choose again.`;
     return;
   }
 
   if (!selectedStartDate) {
-    selectionSummaryEl.textContent = `${selectedPerson}: ${usedDays()}/${MAX_DAYS}일 선택됨, 잔여 ${remainingDays()}일. ${selectedDuration}일 구간의 시작일을 달력에서 선택하세요. / ${usedDays()}/${MAX_DAYS} days selected, ${remainingDays()} left. Choose the start date for a ${selectedDuration}-day period.`;
+    selectionSummaryEl.textContent = `${head} ${selectedDuration}일 구간의 시작일을 달력에서 선택하세요. / ${headEn} Choose the start date for a ${selectedDuration}-day period.`;
     return;
   }
 
   const endDate = businessEndDate(selectedStartDate, selectedDuration);
-  selectionSummaryEl.textContent = `${selectedPerson}: ${shortDate(nextBusinessDate(selectedStartDate))}부터 ${selectedDuration}일 (${shortDate(endDate)}까지), 총 ${usedDays() + selectedDuration}/${MAX_DAYS}일 / ${selectedDuration} days from ${shortDate(nextBusinessDate(selectedStartDate))} to ${shortDate(endDate)}, total ${usedDays() + selectedDuration}/${MAX_DAYS} days`;
+  selectionSummaryEl.textContent = `${head} ${shortDate(nextBusinessDate(selectedStartDate))}부터 ${selectedDuration}일 (${shortDate(endDate)}까지) / ${headEn} ${selectedDuration} days from ${shortDate(nextBusinessDate(selectedStartDate))} to ${shortDate(endDate)}`;
 }
 
 function renderDraftList() {
@@ -527,6 +727,8 @@ function renderDraftList() {
     button.addEventListener("click", () => removeDraftPeriod(Number(button.dataset.removeIndex)));
   });
 }
+
+/* 날짜 */
 
 function toDateKey(year, month, day) {
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
@@ -593,6 +795,10 @@ function normalizeStatuses(items) {
 
 function shortDate(dateKey) {
   return dateKey ? dateKey.slice(5).replace("-", ".") : "";
+}
+
+function fullDate(dateKey) {
+  return dateKey ? dateKey.replace(/-/g, ".") : "";
 }
 
 function setStatus(message, type = "") {
