@@ -34,6 +34,7 @@ Employees can check and submit vacation periods from one GitHub Pages screen. Da
 - `index.html`: 화면 마크업 (신청 패널, 달력, 직원별 연차 현황, 연차 기준 안내)
 - `style.css`: 화면 스타일
 - `script.js`: 달력 렌더링, 날짜 선택, 연차 계산, Supabase 조회·저장
+- `logo.svg`: 좌상단 INFINIQUE 로고
 - `code.gs`: 이전 Google Sheets 방식의 Apps Script (현재 사용하지 않음, 참고용)
 
 ## Supabase 구성

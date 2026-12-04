@@ -64,6 +64,165 @@ button:focus-visible {
   margin-bottom: 28px;
 }
 
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+.brand-logo {
+  display: block;
+  width: auto;
+  height: 22px;
+}
+
+.help-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  font-family: var(--font-num);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: var(--shadow-card);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.help-button:hover {
+  border-color: var(--accent-soft);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+/* 사용 방법 안내창 */
+
+.guide-modal {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 28px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 30px 80px rgba(40, 60, 140, 0.18);
+  overflow: auto;
+}
+
+.guide-modal::backdrop {
+  background: rgba(20, 31, 74, 0.35);
+}
+
+.guide-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.guide-head h2 {
+  color: var(--ink);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.guide-close {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--track);
+  color: var(--ink-2);
+  cursor: pointer;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.guide-close:hover {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.guide-steps {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.guide-steps li {
+  position: relative;
+  padding-left: 40px;
+  color: var(--ink-2);
+  font-size: 14.5px;
+  line-height: 1.6;
+  counter-increment: step;
+}
+
+.guide-steps li::before {
+  content: counter(step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-family: var(--font-num);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.guide-steps strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.guide-note {
+  margin-top: 20px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.guide-ok {
+  width: 100%;
+  height: 46px;
+  margin-top: 20px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--accent);
+  color: #ffffff;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.guide-ok:hover {
+  background: var(--accent-ink);
+}
+
 h1 {
   color: var(--ink);
   font-size: 34px;
@@ -874,6 +1033,28 @@ h1 {
 
   .title-block {
     margin-bottom: 20px;
+  }
+
+  .topbar {
+    margin-bottom: 20px;
+  }
+
+  .brand-logo {
+    height: 18px;
+  }
+
+  .help-button {
+    width: 36px;
+    height: 36px;
+    font-size: 16px;
+  }
+
+  .guide-modal {
+    padding: 22px;
+  }
+
+  .guide-head h2 {
+    font-size: 20px;
   }
 
   h1 {

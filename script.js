@@ -57,8 +57,35 @@ function init() {
 
   resetButton.addEventListener("click", handleReset);
   saveButton.addEventListener("click", handleSave);
+  setupGuide();
 
   loadData();
+}
+
+function setupGuide() {
+  const modal = document.getElementById("guideModal");
+  const openButton = document.getElementById("helpButton");
+  if (!modal || !openButton) return;
+
+  const open = () => {
+    if (typeof modal.showModal === "function") modal.showModal();
+    else modal.setAttribute("open", "");
+  };
+  const close = () => {
+    if (typeof modal.close === "function") modal.close();
+    else modal.removeAttribute("open");
+    openButton.focus();
+  };
+
+  openButton.addEventListener("click", open);
+  document.getElementById("guideClose").addEventListener("click", close);
+  document.getElementById("guideOk").addEventListener("click", close);
+  modal.addEventListener("click", (event) => {
+    if (event.target !== modal) return;
+    const rect = modal.getBoundingClientRect();
+    const inside = event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
+    if (!inside) close();
+  });
 }
 
 /* 연차 계산 */
