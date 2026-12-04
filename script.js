@@ -58,8 +58,228 @@ function init() {
   resetButton.addEventListener("click", handleReset);
   saveButton.addEventListener("click", handleSave);
   setupGuide();
+  setupTour();
 
   loadData();
+}
+
+/* 따라하기 투어 */
+
+const TOUR_STEPS = [
+  {
+    targets: ["#personButtons"],
+    title: "이름을 누르세요",
+    text: "본인 이름을 누르면 이번 연차 기간의 남은 일수가 이름 아래에 보입니다.",
+    en: "Select your name. Your remaining days appear under it.",
+    wait: "person",
+  },
+  {
+    targets: ["#durationButtons"],
+    title: "휴가 일수를 고르세요",
+    text: "한 번에 쓸 일수를 고르세요. 남은 일수보다 긴 일수는 회색으로 막혀 있습니다.",
+    en: "Choose how many days to take at once. Longer options are disabled.",
+    wait: "duration",
+  },
+  {
+    targets: [".calendar-panel"],
+    title: "달력에서 시작일을 누르세요",
+    text: "시작일을 누르면 주말과 공휴일을 빼고 근무일로 구간이 추가됩니다. ‹ › 버튼으로 달을 넘길 수 있습니다.",
+    en: "Click a start date. Weekends and holidays are skipped. Use ‹ › to change months.",
+    wait: "period",
+  },
+  {
+    targets: [".selection-bar", "#draftList"],
+    title: "선택한 구간을 확인하세요",
+    text: "추가한 구간은 아래 목록에 쌓입니다. 잘못 넣은 구간은 삭제를 누르고, 더 쓰려면 일수와 시작일을 다시 고르세요.",
+    en: "Added periods are listed here. Remove any you don't want, or add more.",
+  },
+  {
+    targets: ["#saveButton"],
+    title: "저장을 누르세요",
+    text: "저장을 눌러야 실제로 반영됩니다. 저장하지 않고 나가면 고른 내용이 사라집니다.",
+    en: "Click Save to apply. Unsaved selections are lost when you leave.",
+    wait: "save",
+  },
+  {
+    targets: ["#balancePanel"],
+    title: "연차 현황을 확인하세요",
+    text: "직원별 입사일, 이번 연차 기간, 잔여 일수를 볼 수 있습니다. 입사일이 다르면 여기서 고쳐 주세요.",
+    en: "Check hire dates and remaining leave here. Fix your hire date if it is wrong.",
+    open: "#balancePanel",
+  },
+];
+
+const tour = { index: -1, spot: null, card: null, frame: 0, periodCount: 0 };
+
+function setupTour() {
+  const button = document.getElementById("tourButton");
+  if (!button) return;
+  button.addEventListener("click", () => startTour());
+
+  // 캡처 단계에서 클릭 대상을 먼저 확인합니다(달력은 클릭 직후 다시 그려지기 때문).
+  document.addEventListener("click", (event) => {
+    if (tour.index < 0) return;
+    const step = TOUR_STEPS[tour.index];
+    if (!step.wait || event.target.closest(".tour-card")) return;
+    const hit = {
+      person: Boolean(event.target.closest(".person-chip")),
+      duration: Boolean(event.target.closest(".duration-chip:not(:disabled)")),
+      period: Boolean(event.target.closest("#calendar .day:not(:disabled)")),
+      save: Boolean(event.target.closest("#saveButton:not(:disabled)")),
+    };
+    const index = tour.index;
+    window.setTimeout(() => {
+      if (tour.index !== index || !hit[step.wait]) return;
+      if (step.wait === "period" && draftPeriods.length <= tour.periodCount) return;
+      nextTourStep();
+    }, 0);
+  }, true);
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && tour.index >= 0) endTour();
+  });
+
+  const reposition = () => {
+    if (tour.index < 0) return;
+    window.cancelAnimationFrame(tour.frame);
+    tour.frame = window.requestAnimationFrame(positionTour);
+  };
+  window.addEventListener("scroll", reposition, { passive: true });
+  window.addEventListener("resize", reposition);
+}
+
+function startTour() {
+  if (!tour.spot) {
+    tour.spot = document.createElement("div");
+    tour.spot.className = "tour-spot";
+    tour.card = document.createElement("div");
+    tour.card.className = "tour-card";
+    tour.card.setAttribute("role", "dialog");
+    tour.card.setAttribute("aria-live", "polite");
+    tour.card.setAttribute("aria-label", "따라하기 / Guided tour");
+    document.body.appendChild(tour.spot);
+    document.body.appendChild(tour.card);
+  }
+  showTourStep(0);
+}
+
+function showTourStep(index) {
+  tour.index = index;
+  tour.periodCount = draftPeriods.length;
+  const step = TOUR_STEPS[index];
+  if (step.open) {
+    const panel = document.querySelector(step.open);
+    if (panel) panel.open = true;
+  }
+
+  const last = index === TOUR_STEPS.length - 1;
+  tour.card.innerHTML = `
+    <div class="tour-top">
+      <span class="tour-count">${index + 1} / ${TOUR_STEPS.length}</span>
+      <button class="tour-close" type="button" aria-label="따라하기 닫기 / Close">×</button>
+    </div>
+    <p class="tour-title">${escapeHtml(step.title)}</p>
+    <p class="tour-text">${escapeHtml(step.text)}<span class="en-line">${escapeHtml(step.en)}</span></p>
+    ${step.wait ? `<span class="tour-hint">직접 눌러 보세요 · Try it</span>` : ""}
+    <div class="tour-actions">
+      <button class="tour-prev" type="button" ${index === 0 ? "disabled" : ""}>이전</button>
+      <button class="tour-next" type="button">${last ? "완료" : "다음"}</button>
+    </div>
+  `;
+  tour.card.querySelector(".tour-close").addEventListener("click", endTour);
+  tour.card.querySelector(".tour-prev").addEventListener("click", () => showTourStep(Math.max(0, tour.index - 1)));
+  tour.card.querySelector(".tour-next").addEventListener("click", () => (last ? endTour() : nextTourStep()));
+
+  const first = document.querySelector(step.targets[0]);
+  if (first) {
+    const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const rect = first.getBoundingClientRect();
+    const narrow = window.innerWidth < 640;
+    const top = narrow
+      ? window.scrollY + rect.top - 80
+      : window.scrollY + rect.top - Math.max(80, (window.innerHeight - Math.min(rect.height, window.innerHeight - 160)) / 2);
+    window.scrollTo({ top: Math.max(0, top), behavior: smooth ? "smooth" : "auto" });
+  }
+  positionTour();
+  window.setTimeout(positionTour, 350);
+  window.setTimeout(positionTour, 700);
+  tour.card.querySelector(".tour-next").focus({ preventScroll: true });
+}
+
+function nextTourStep() {
+  if (tour.index < 0) return;
+  if (tour.index >= TOUR_STEPS.length - 1) {
+    endTour();
+    return;
+  }
+  showTourStep(tour.index + 1);
+}
+
+function endTour() {
+  tour.index = -1;
+  if (tour.spot) tour.spot.remove();
+  if (tour.card) tour.card.remove();
+  tour.spot = null;
+  tour.card = null;
+  const button = document.getElementById("tourButton");
+  if (button) button.focus({ preventScroll: true });
+}
+
+function positionTour() {
+  if (tour.index < 0 || !tour.spot) return;
+  const step = TOUR_STEPS[tour.index];
+  const rects = step.targets
+    .map((selector) => document.querySelector(selector))
+    .filter((el) => el && el.getBoundingClientRect().height > 0)
+    .map((el) => el.getBoundingClientRect());
+  if (!rects.length) return;
+
+  const pad = 8;
+  const box = {
+    left: Math.min(...rects.map((r) => r.left)) - pad,
+    top: Math.min(...rects.map((r) => r.top)) - pad,
+    right: Math.max(...rects.map((r) => r.right)) + pad,
+    bottom: Math.max(...rects.map((r) => r.bottom)) + pad,
+  };
+  Object.assign(tour.spot.style, {
+    left: `${box.left}px`,
+    top: `${box.top}px`,
+    width: `${box.right - box.left}px`,
+    height: `${box.bottom - box.top}px`,
+  });
+
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const card = tour.card.getBoundingClientRect();
+  const gap = 14;
+  const margin = 12;
+  let left;
+  let top;
+
+  if (vw < 640) {
+    left = margin;
+    top = vh - card.height - margin;
+  } else if (box.bottom + gap + card.height <= vh - margin) {
+    left = box.left;
+    top = box.bottom + gap;
+  } else if (box.top - gap - card.height >= margin) {
+    left = box.left;
+    top = box.top - gap - card.height;
+  } else if (box.left - gap - card.width >= margin) {
+    left = box.left - gap - card.width;
+    top = box.top;
+  } else if (box.right + gap + card.width <= vw - margin) {
+    left = box.right + gap;
+    top = box.top;
+  } else {
+    left = vw - card.width - margin;
+    top = vh - card.height - margin;
+  }
+
+  left = Math.min(Math.max(margin, left), vw - card.width - margin);
+  top = Math.min(Math.max(margin, top), vh - card.height - margin);
+  tour.card.style.left = `${left}px`;
+  tour.card.style.top = `${top}px`;
 }
 
 function setupGuide() {

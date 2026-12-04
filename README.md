@@ -35,6 +35,20 @@ Employees can check and submit vacation periods from one GitHub Pages screen. Da
 - `style.css`: 화면 스타일
 - `script.js`: 달력 렌더링, 날짜 선택, 연차 계산, Supabase 조회·저장
 - `logo.svg`: 좌상단 INFINIQUE 로고
+- `admin.html`, `admin.js`: 관리자 화면 (https://mindfiber.github.io/va/admin.html)
+
+## 화면 기능
+
+- 우측 상단 `따라하기`: 이름 → 일수 → 시작일 → 구간 확인 → 저장 → 연차 현황 순서로 강조하며 안내합니다. 강조된 곳을 직접 누르면 다음 단계로 넘어갑니다.
+- 우측 상단 `?`: 사용 방법 안내창을 엽니다.
+- `직원별 연차 현황`, `연차 기준 안내`는 제목을 눌러 접고 펼 수 있습니다(처음에는 접힌 상태).
+
+## 관리자 화면
+
+- 처음 열면 관리자 비밀번호를 직접 정합니다(6자 이상, 한 번만). 이후에는 관리자 화면에서만 바꿀 수 있습니다.
+- 사람 추가, 빼기·다시 넣기, 이름·색상·입사일 수정, 순서 변경이 가능합니다.
+- 뺀 사람의 휴가 기록은 지우지 않고 남겨 둡니다. 다시 넣으면 그대로 보입니다.
+- 비밀번호는 Supabase `vacation_admin` 테이블에 해시로 저장되며 공개 접근이 막혀 있습니다.
 - `code.gs`: 이전 Google Sheets 방식의 Apps Script (현재 사용하지 않음, 참고용)
 
 ## Supabase 구성
