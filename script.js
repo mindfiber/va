@@ -1,24 +1,10 @@
-const API_URL = "https://script.google.com/macros/s/AKfycbzNlUXAzSmZo-Ya-L1BP3KiPINzsBv6454KlWSU7UM2OhmlpbvQ0laM3J2O_QWkurm6/exec";
+const SUPABASE_URL = "https://umzfjxrrotvwcmurzduz.supabase.co";
+const SUPABASE_KEY = "sb_publishable_mhR9S6TkYfkI6k8ywXS4Ig_PsfWqX6H";
 
-const PEOPLE = ["Calvin", "Jessica", "Issac", "수진", "여원", "경오", "대표", "고문님"];
-const DURATIONS = [
-  { label: "안씀", value: 0 },
-  { label: "1일", value: 1 },
-  { label: "2일", value: 2 },
-  { label: "3일", value: 3 },
-  { label: "4일", value: 4 },
-  { label: "5일", value: 5 },
-];
-const COLORS = {
-  Calvin: "#2563eb",
-  Jessica: "#db2777",
-  Issac: "#059669",
-  "수진": "#7c3aed",
-  "여원": "#ea580c",
-  "경오": "#0891b2",
-  "대표": "#4b5563",
-  "고문님": "#a16207",
-};
+// 인원·색상·최대 일수는 Supabase(vacation_members, vacation_settings)에서 불러옵니다.
+let PEOPLE = [];
+let COLORS = {};
+let MAX_DAYS = 12;
 
 const personButtonsEl = document.getElementById("personButtons");
 const durationButtonsEl = document.getElementById("durationButtons");
@@ -56,30 +42,32 @@ function init() {
   prevMonthButton.addEventListener("click", () => {
     current = new Date(current.getFullYear(), current.getMonth() - 1, 1);
     renderCalendar();
-    if (isApiConfigured()) loadData();
   });
 
   nextMonthButton.addEventListener("click", () => {
     current = new Date(current.getFullYear(), current.getMonth() + 1, 1);
     renderCalendar();
-    if (isApiConfigured()) loadData();
   });
 
   resetButton.addEventListener("click", handleReset);
   saveButton.addEventListener("click", handleSave);
 
-  if (isApiConfigured()) {
-    loadData();
-  } else {
-    setStatus("Apps Script 웹 앱 URL을 script.js의 API_URL에 설정해야 합니다. / Set the Apps Script web app URL in API_URL.", "error");
+  loadData();
+}
+
+function durationOptions() {
+  const options = [{ label: "안씀", value: 0 }];
+  for (let day = 1; day <= MAX_DAYS; day += 1) {
+    options.push({ label: `${day}일`, value: day });
   }
+  return options;
 }
 
 function renderPersonButtons() {
   personButtonsEl.innerHTML = PEOPLE.map((person) => {
-    const color = COLORS[person] || "#172033";
+    const color = COLORS[person] || "#3f4a63";
     const status = statuses[person] === "none" ? `<span class="chip-status">안씀</span>` : "";
-    return `<button class="chip person-chip" type="button" data-person="${escapeHtml(person)}" style="--chip-color:${color}"><span>${escapeHtml(person)}</span>${status}</button>`;
+    return `<button class="chip person-chip" type="button" data-person="${escapeHtml(person)}" style="--chip-color:${escapeHtml(color)}"><span>${escapeHtml(person)}</span>${status}</button>`;
   }).join("");
 
   personButtonsEl.querySelectorAll("button").forEach((button) => {
@@ -89,7 +77,7 @@ function renderPersonButtons() {
         .filter((vacation) => vacation.name === selectedPerson)
         .map((vacation) => ({ ...vacation }));
       selectedStartDate = "";
-      selectedDuration = statuses[selectedPerson] === "none" ? 0 : Math.min(remainingDays() || 1, 5);
+      selectedDuration = statuses[selectedPerson] === "none" ? 0 : 1;
       syncControlState();
       renderCalendar();
       updateSelectionState();
@@ -98,7 +86,7 @@ function renderPersonButtons() {
 }
 
 function renderDurationButtons() {
-  durationButtonsEl.innerHTML = DURATIONS.map((duration) => {
+  durationButtonsEl.innerHTML = durationOptions().map((duration) => {
     return `<button class="chip duration-chip" type="button" data-duration="${duration.value}">${duration.label}</button>`;
   }).join("");
 
@@ -132,17 +120,20 @@ async function handleSave() {
     return;
   }
 
-  const payload = selectedDuration === 0
-    ? { action: "clear", name: selectedPerson }
-    : { action: "saveAll", name: selectedPerson, periods: draftPeriods.map(({ startDate, duration }) => ({ startDate, duration })) };
-
+  const clearing = selectedDuration === 0;
   saving = true;
   saveButton.disabled = true;
-  setStatus("저장 중입니다. Google Sheets 반영에 몇 초 걸릴 수 있습니다. / Saving. Google Sheets may take a few seconds to update.", "loading");
+  setStatus("저장 중입니다. / Saving.", "loading");
 
   try {
-    await postPayload(payload);
-    setStatus(selectedDuration === 0 ? "휴가를 안쓰는 것으로 저장했습니다. / Saved as not using vacation." : "저장했습니다. 달력을 새로 불러왔습니다. / Saved and refreshed the calendar.", "success");
+    const data = clearing
+      ? await rpc("vacation_clear", { p_name: selectedPerson })
+      : await rpc("vacation_save", {
+        p_name: selectedPerson,
+        p_periods: draftPeriods.map(({ startDate, duration }) => ({ startDate, duration })),
+      });
+    applyData(data);
+    setStatus(clearing ? "휴가를 안쓰는 것으로 저장했습니다. / Saved as not using vacation." : "저장했습니다. / Saved.", "success");
   } catch (error) {
     setStatus(error.message || "저장 중 오류가 발생했습니다. / An error occurred while saving.", "error");
   } finally {
@@ -161,19 +152,14 @@ async function handleReset() {
   saving = true;
   resetButton.disabled = true;
   saveButton.disabled = true;
-  setStatus("초기화 중입니다. Google Sheets 반영에 몇 초 걸릴 수 있습니다. / Resetting. Google Sheets may take a few seconds to update.", "loading");
+  setStatus("초기화 중입니다. / Resetting.", "loading");
 
   try {
-    await postPayload({ action: "reset", name: selectedPerson });
+    const data = await rpc("vacation_reset", { p_name: selectedPerson });
     draftPeriods = [];
     selectedStartDate = "";
     selectedDuration = 1;
-    delete statuses[selectedPerson];
-    syncControlState();
-    renderPersonButtons();
-    syncControlState();
-    renderCalendar();
-    updateSelectionState();
+    applyData(data);
     setStatus("초기화했습니다. / Reset complete.", "success");
   } catch (error) {
     setStatus(error.message || "초기화 중 오류가 발생했습니다. / An error occurred while resetting.", "error");
@@ -185,7 +171,7 @@ async function handleReset() {
 
 function removeDraftPeriod(index) {
   draftPeriods.splice(index, 1);
-  selectedDuration = Math.min(remainingDays() || 1, 5);
+  selectedDuration = 1;
   syncControlState();
   renderCalendar();
   updateSelectionState();
@@ -202,20 +188,20 @@ function addSelectedPeriod() {
   const endDate = businessEndDate(startDate, selectedDuration);
   draftPeriods.push({ name: selectedPerson, startDate, duration: selectedDuration, endDate });
   selectedStartDate = "";
-  selectedDuration = Math.min(remainingDays() || 1, 5);
+  selectedDuration = 1;
   syncControlState();
   renderCalendar();
   updateSelectionState();
-  setStatus("구간을 추가했습니다. 저장을 눌러야 시트에 반영됩니다. / Period added. Click Save to update Google Sheets.", "loading");
+  setStatus("구간을 추가했습니다. 저장을 눌러야 반영됩니다. / Period added. Click Save to apply.", "loading");
   return true;
 }
 
 function validatePeriodSelection() {
   if (!PEOPLE.includes(selectedPerson)) return "이름을 먼저 선택해주세요. / Select your name first.";
   if (selectedDuration === 0) return "안씀은 날짜 선택 없이 저장 버튼을 누르세요. / For Not using, click Save without selecting a date.";
-  if (![1, 2, 3, 4, 5].includes(selectedDuration)) return "휴가 일수를 선택해주세요. / Select vacation days.";
+  if (!Number.isInteger(selectedDuration) || selectedDuration < 1 || selectedDuration > MAX_DAYS) return "휴가 일수를 선택해주세요. / Select vacation days.";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(selectedStartDate)) return "달력에서 시작일을 선택해주세요. / Select a start date on the calendar.";
-  if (usedDays() + selectedDuration > 5) return "선택한 일수가 총 5일을 넘습니다. 5일 이하로 설정해주세요. / Selected days exceed 5 total days. Please set 5 days or fewer.";
+  if (usedDays() + selectedDuration > MAX_DAYS) return `선택한 일수가 총 ${MAX_DAYS}일을 넘습니다. ${MAX_DAYS}일 이하로 설정해주세요. / Selected days exceed ${MAX_DAYS} total days. Please set ${MAX_DAYS} days or fewer.`;
   if (overlapsExistingDraft(nextBusinessDate(selectedStartDate), selectedDuration)) return "이미 선택한 구간과 겹칩니다. / This overlaps with an already selected period.";
   return "";
 }
@@ -224,88 +210,90 @@ function validateSave() {
   if (!PEOPLE.includes(selectedPerson)) return "이름을 먼저 선택해주세요. / Select your name first.";
   if (selectedDuration === 0) return "";
   if (!draftPeriods.length) return "저장할 휴가 구간을 먼저 추가해주세요. / Add at least one vacation period before saving.";
-  if (usedDays() > 5) return "한 사람당 총 5일까지만 저장할 수 있습니다. / You can save up to 5 total days per person.";
+  if (usedDays() > MAX_DAYS) return `한 사람당 총 ${MAX_DAYS}일까지만 저장할 수 있습니다. / You can save up to ${MAX_DAYS} total days per person.`;
   return "";
 }
 
 async function loadData() {
-  if (!isApiConfigured()) return;
   setStatus("달력을 불러오는 중입니다. / Loading calendar.", "loading");
 
   try {
-    const data = await getJsonp({ action: "list", year: current.getFullYear(), t: Date.now() });
-    vacations = Array.isArray(data) ? data : data.vacations || [];
-    holidays = normalizeHolidays(Array.isArray(data) ? [] : data.holidays || []);
-    statuses = normalizeStatuses(Array.isArray(data) ? [] : data.statuses || []);
-    if (selectedPerson) {
-      draftPeriods = vacations
-        .filter((vacation) => vacation.name === selectedPerson)
-        .map((vacation) => ({ ...vacation }));
-    }
-    renderPersonButtons();
-    syncControlState();
-    renderCalendar();
-    updateSelectionState();
+    applyData(await rpc("vacation_data"));
     setStatus(vacations.length ? "달력을 불러왔습니다. / Calendar loaded." : "등록된 휴가가 없습니다. / No vacation periods have been saved yet.", "success");
   } catch (error) {
-    setStatus("달력을 불러오지 못했습니다. Apps Script 배포 URL과 권한을 확인해주세요. / Failed to load. Check the Apps Script URL and permissions.", "error");
+    setStatus("달력을 불러오지 못했습니다. 잠시 후 다시 시도해주세요. / Failed to load. Please try again shortly.", "error");
   }
 }
 
-async function postPayload(payload) {
+function applyData(data) {
+  if (!data || typeof data !== "object") throw new Error("받은 데이터 형식이 올바르지 않습니다. / Unexpected data.");
+
+  const members = Array.isArray(data.members) ? data.members : [];
+  MAX_DAYS = Number(data.maxDays) || MAX_DAYS;
+  PEOPLE = members.map((member) => member.name);
+  COLORS = members.reduce((map, member) => {
+    map[member.name] = member.color;
+    return map;
+  }, {});
+  vacations = Array.isArray(data.vacations) ? data.vacations : [];
+  holidays = normalizeHolidays(data.holidays || []);
+  statuses = normalizeStatuses(data.statuses || []);
+
+  if (selectedPerson && !PEOPLE.includes(selectedPerson)) {
+    selectedPerson = "";
+    draftPeriods = [];
+  }
+  if (selectedPerson) {
+    draftPeriods = vacations
+      .filter((vacation) => vacation.name === selectedPerson)
+      .map((vacation) => ({ ...vacation }));
+  }
+  if (selectedDuration > MAX_DAYS) selectedDuration = 1;
+
+  document.querySelectorAll(".max-days").forEach((el) => {
+    el.textContent = String(MAX_DAYS);
+  });
+
+  renderPersonButtons();
+  renderDurationButtons();
+  renderLegend();
+  syncControlState();
+  renderCalendar();
+  updateSelectionState();
+}
+
+async function rpc(name, body = {}) {
+  let response;
   try {
-    await fetch(API_URL, {
+    response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
       method: "POST",
-      mode: "no-cors",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(payload),
+      headers: {
+        apikey: SUPABASE_KEY,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
     });
   } catch (error) {
-    throw new Error("저장 요청을 보내지 못했습니다. 네트워크 상태를 확인해주세요. / Could not send the save request. Check the network connection.");
+    throw new Error("서버에 연결하지 못했습니다. 네트워크 상태를 확인해주세요. / Could not reach the server. Check the network connection.");
   }
 
-  await wait(900);
-  await loadData();
-}
+  let data = null;
+  try {
+    data = await response.json();
+  } catch (error) {
+    data = null;
+  }
 
-function getJsonp(params) {
-  return new Promise((resolve, reject) => {
-    const callbackName = `vacationCallback_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-    const script = document.createElement("script");
-    const url = new URL(API_URL);
-
-    Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, value));
-    url.searchParams.set("callback", callbackName);
-
-    const timeout = window.setTimeout(() => {
-      cleanup();
-      reject(new Error("조회 시간이 초과되었습니다."));
-    }, 10000);
-
-    window[callbackName] = (data) => {
-      cleanup();
-      resolve(data);
-    };
-
-    script.onerror = () => {
-      cleanup();
-      reject(new Error("조회 요청이 실패했습니다."));
-    };
-
-    function cleanup() {
-      window.clearTimeout(timeout);
-      delete window[callbackName];
-      script.remove();
-    }
-
-    script.src = url.toString();
-    document.body.appendChild(script);
-  });
+  if (!response.ok) {
+    const message = data && data.message ? data.message : "";
+    throw new Error(message || `요청이 실패했습니다. (${response.status}) / Request failed.`);
+  }
+  return data;
 }
 
 function renderLegend() {
   legendEl.innerHTML = PEOPLE.map((person) => {
-    return `<span class="legend-item"><span class="swatch" style="background:${COLORS[person]}"></span>${escapeHtml(person)}</span>`;
+    return `<span class="legend-item"><span class="swatch" style="background:${escapeHtml(COLORS[person] || "#3f4a63")}"></span>${escapeHtml(person)}</span>`;
   }).join("");
 }
 
@@ -380,37 +368,20 @@ function dayStyleForDate(dateKey, dayVacations = []) {
   if (!dateKey) return "";
 
   if (isPreviewDate(dateKey) && selectedPerson) {
-    const color = COLORS[selectedPerson] || "#ea580c";
+    const color = COLORS[selectedPerson] || "#2f5bea";
     const rgb = hexToRgb(color);
     if (!rgb) return `--preview-color:${color}`;
-    return `--preview-color:${color};--preview-bg:rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.16)`;
+    return `--preview-color:${color};--preview-bg:rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.12)`;
   }
 
-  if (!dayVacations.length) return "";
-
-  if (dayVacations.length === 1) {
-    const color = COLORS[dayVacations[0].name] || "#4b5563";
-    const rgb = hexToRgb(color);
-    if (!rgb) return `--saved-color:${color}`;
-    return `--saved-color:${color};--saved-bg:rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.10)`;
-  }
-
-  const stripe = dayVacations
-    .map((vacation, index) => {
-      const color = COLORS[vacation.name] || "#4b5563";
-      const start = Math.round((index / dayVacations.length) * 100);
-      const end = Math.round(((index + 1) / dayVacations.length) * 100);
-      return `${color} ${start}% ${end}%`;
-    })
-    .join(", ");
-  return `--saved-color:#667085;--saved-bg:linear-gradient(90deg, ${stripe})`;
+  return "";
 }
 
 function renderVacation(vacation) {
-  const color = COLORS[vacation.name] || "#4b5563";
+  const color = COLORS[vacation.name] || "#3f4a63";
   const label = `${vacation.name} ${shortDate(vacation.startDate)}-${shortDate(vacation.endDate)}`;
   const selectedClass = vacation.name === selectedPerson ? " own" : "";
-  return `<span class="vacation${selectedClass}" style="background:${color}" title="${escapeHtml(label)}">${escapeHtml(vacation.name)}</span>`;
+  return `<span class="vacation${selectedClass}" style="background:${escapeHtml(color)}" title="${escapeHtml(label)}">${escapeHtml(vacation.name)}</span>`;
 }
 
 function vacationsForDate(dateKey) {
@@ -432,7 +403,7 @@ function usedDays() {
 }
 
 function remainingDays() {
-  return Math.max(0, 5 - usedDays());
+  return Math.max(0, MAX_DAYS - usedDays());
 }
 
 function overlapsExistingDraft(startDate, duration) {
@@ -475,12 +446,12 @@ function updateSelectionState() {
   }
 
   if (!selectedStartDate) {
-    selectionSummaryEl.textContent = `${selectedPerson}: ${usedDays()}/5일 선택됨. ${selectedDuration}일 구간의 시작일을 달력에서 선택하세요. / ${usedDays()}/5 days selected. Choose the start date for a ${selectedDuration}-day period.`;
+    selectionSummaryEl.textContent = `${selectedPerson}: ${usedDays()}/${MAX_DAYS}일 선택됨. ${selectedDuration}일 구간의 시작일을 달력에서 선택하세요. / ${usedDays()}/${MAX_DAYS} days selected. Choose the start date for a ${selectedDuration}-day period.`;
     return;
   }
 
   const endDate = businessEndDate(selectedStartDate, selectedDuration);
-  selectionSummaryEl.textContent = `${selectedPerson}: ${shortDate(nextBusinessDate(selectedStartDate))}부터 ${selectedDuration}일 (${shortDate(endDate)}까지), 총 ${usedDays() + selectedDuration}/5일 / ${selectedDuration} days from ${shortDate(nextBusinessDate(selectedStartDate))} to ${shortDate(endDate)}, total ${usedDays() + selectedDuration}/5 days`;
+  selectionSummaryEl.textContent = `${selectedPerson}: ${shortDate(nextBusinessDate(selectedStartDate))}부터 ${selectedDuration}일 (${shortDate(endDate)}까지), 총 ${usedDays() + selectedDuration}/${MAX_DAYS}일 / ${selectedDuration} days from ${shortDate(nextBusinessDate(selectedStartDate))} to ${shortDate(endDate)}, total ${usedDays() + selectedDuration}/${MAX_DAYS} days`;
 }
 
 function renderDraftList() {
@@ -583,14 +554,6 @@ function shortDate(dateKey) {
 function setStatus(message, type = "") {
   statusEl.textContent = message;
   statusEl.className = `status ${type}`.trim();
-}
-
-function isApiConfigured() {
-  return API_URL && !API_URL.includes("PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE");
-}
-
-function wait(ms) {
-  return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
 function escapeHtml(value) {
