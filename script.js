@@ -66,8 +66,7 @@ function durationOptions() {
 function renderPersonButtons() {
   personButtonsEl.innerHTML = PEOPLE.map((person) => {
     const color = COLORS[person] || "#3f4a63";
-    const status = statuses[person] === "none" ? `<span class="chip-status">안씀</span>` : "";
-    return `<button class="chip person-chip" type="button" data-person="${escapeHtml(person)}" style="--chip-color:${escapeHtml(color)}"><span>${escapeHtml(person)}</span>${status}</button>`;
+    return `<button class="chip person-chip" type="button" data-person="${escapeHtml(person)}" style="--chip-color:${escapeHtml(color)}"><span class="chip-name">${escapeHtml(person)}</span><span class="chip-sub">${escapeHtml(personSubLabel(person))}</span></button>`;
   }).join("");
 
   personButtonsEl.querySelectorAll("button").forEach((button) => {
@@ -77,11 +76,46 @@ function renderPersonButtons() {
         .filter((vacation) => vacation.name === selectedPerson)
         .map((vacation) => ({ ...vacation }));
       selectedStartDate = "";
-      selectedDuration = statuses[selectedPerson] === "none" ? 0 : 1;
+      selectedDuration = statuses[selectedPerson] === "none" ? 0 : defaultDuration();
       syncControlState();
       renderCalendar();
       updateSelectionState();
     });
+  });
+}
+
+function savedDays(name) {
+  return vacations
+    .filter((vacation) => vacation.name === name)
+    .reduce((total, vacation) => total + Number(vacation.duration || 0), 0);
+}
+
+function remainingFor(name) {
+  const used = name === selectedPerson ? usedDays() : savedDays(name);
+  return Math.max(0, MAX_DAYS - used);
+}
+
+function personSubLabel(name) {
+  if (name === selectedPerson) {
+    return selectedDuration === 0 ? "안씀" : `잔여 ${remainingFor(name)}일`;
+  }
+  return statuses[name] === "none" ? "안씀" : `잔여 ${remainingFor(name)}일`;
+}
+
+function defaultDuration() {
+  return remainingDays() > 0 ? 1 : null;
+}
+
+function syncAvailability() {
+  personButtonsEl.querySelectorAll("button").forEach((button) => {
+    const sub = button.querySelector(".chip-sub");
+    if (sub) sub.textContent = personSubLabel(button.dataset.person);
+  });
+
+  const remaining = remainingDays();
+  durationButtonsEl.querySelectorAll("button").forEach((button) => {
+    const value = Number(button.dataset.duration);
+    button.disabled = Boolean(selectedPerson) && value > 0 && value > remaining;
   });
 }
 
@@ -171,7 +205,7 @@ async function handleReset() {
 
 function removeDraftPeriod(index) {
   draftPeriods.splice(index, 1);
-  selectedDuration = 1;
+  selectedDuration = defaultDuration();
   syncControlState();
   renderCalendar();
   updateSelectionState();
@@ -188,7 +222,7 @@ function addSelectedPeriod() {
   const endDate = businessEndDate(startDate, selectedDuration);
   draftPeriods.push({ name: selectedPerson, startDate, duration: selectedDuration, endDate });
   selectedStartDate = "";
-  selectedDuration = 1;
+  selectedDuration = defaultDuration();
   syncControlState();
   renderCalendar();
   updateSelectionState();
@@ -199,6 +233,8 @@ function addSelectedPeriod() {
 function validatePeriodSelection() {
   if (!PEOPLE.includes(selectedPerson)) return "이름을 먼저 선택해주세요. / Select your name first.";
   if (selectedDuration === 0) return "안씀은 날짜 선택 없이 저장 버튼을 누르세요. / For Not using, click Save without selecting a date.";
+  if (remainingDays() === 0) return `남은 휴가가 없습니다. 잔여 0일 / No days left. Remove a period to choose again.`;
+  if (selectedDuration > remainingDays()) return `남은 휴가는 ${remainingDays()}일입니다. ${remainingDays()}일 이하로 골라주세요. / Only ${remainingDays()} days left.`;
   if (!Number.isInteger(selectedDuration) || selectedDuration < 1 || selectedDuration > MAX_DAYS) return "휴가 일수를 선택해주세요. / Select vacation days.";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(selectedStartDate)) return "달력에서 시작일을 선택해주세요. / Select a start date on the calendar.";
   if (usedDays() + selectedDuration > MAX_DAYS) return `선택한 일수가 총 ${MAX_DAYS}일을 넘습니다. ${MAX_DAYS}일 이하로 설정해주세요. / Selected days exceed ${MAX_DAYS} total days. Please set ${MAX_DAYS} days or fewer.`;
@@ -248,7 +284,9 @@ function applyData(data) {
       .filter((vacation) => vacation.name === selectedPerson)
       .map((vacation) => ({ ...vacation }));
   }
-  if (selectedDuration > MAX_DAYS) selectedDuration = 1;
+  if (selectedDuration !== 0 && (selectedDuration === null || selectedDuration > remainingDays())) {
+    selectedDuration = defaultDuration();
+  }
 
   document.querySelectorAll(".max-days").forEach((el) => {
     el.textContent = String(MAX_DAYS);
@@ -431,6 +469,7 @@ function hexToRgb(hex) {
 
 function updateSelectionState() {
   renderDraftList();
+  syncAvailability();
   const canSave = !saving && !validateSave();
   resetButton.disabled = saving || !PEOPLE.includes(selectedPerson);
   saveButton.disabled = !canSave;
@@ -445,8 +484,13 @@ function updateSelectionState() {
     return;
   }
 
+  if (remainingDays() === 0) {
+    selectionSummaryEl.textContent = `${selectedPerson}: ${usedDays()}/${MAX_DAYS}일 선택됨, 잔여 0일. 구간을 삭제하면 다시 고를 수 있습니다. / ${usedDays()}/${MAX_DAYS} days selected, 0 left. Remove a period to choose again.`;
+    return;
+  }
+
   if (!selectedStartDate) {
-    selectionSummaryEl.textContent = `${selectedPerson}: ${usedDays()}/${MAX_DAYS}일 선택됨. ${selectedDuration}일 구간의 시작일을 달력에서 선택하세요. / ${usedDays()}/${MAX_DAYS} days selected. Choose the start date for a ${selectedDuration}-day period.`;
+    selectionSummaryEl.textContent = `${selectedPerson}: ${usedDays()}/${MAX_DAYS}일 선택됨, 잔여 ${remainingDays()}일. ${selectedDuration}일 구간의 시작일을 달력에서 선택하세요. / ${usedDays()}/${MAX_DAYS} days selected, ${remainingDays()} left. Choose the start date for a ${selectedDuration}-day period.`;
     return;
   }
 
