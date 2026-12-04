@@ -94,23 +94,32 @@ h1 {
 }
 
 .side {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 12px;
-  align-content: start;
   min-width: 0;
 }
 
+/* 넓은 화면: 왼쪽 신청 패널과 오른쪽 달력 높이를 맞춤 */
 @media (min-width: 1040px) {
   .layout {
     grid-template-columns: 416px minmax(0, 1fr);
-    align-items: start;
+    align-items: stretch;
   }
-}
 
-@media (min-width: 1040px) and (min-height: 820px) {
-  .side {
-    position: sticky;
-    top: 24px;
+  .side .controls {
+    flex: 1 0 auto;
+    align-content: start;
+  }
+
+  .calendar-panel {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .calendar-panel .calendar {
+    flex: 1 0 auto;
+    grid-auto-rows: minmax(112px, 1fr);
   }
 }
 
@@ -802,6 +811,12 @@ h1 {
 @media (min-width: 1040px) {
   .rules-grid {
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .rules-grid .table-scroll,
+  .rules-table {
+    height: 100%;
   }
 }
 
